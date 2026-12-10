@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import UnitToggle from './UnitToggle.jsx';
 import NumberField from './NumberField.jsx';
 import {
@@ -6,6 +6,10 @@ import {
   convertKilogramsToPounds,
   convertPoundsToKilograms,
 } from '../utility/calculateWPKG.js';
+import { getWPKBand, trackCalculation, trackUnitChange } from '../utility/analytics.js';
+
+// How long a result has to sit unchanged before it counts as a calculation.
+const TRACK_DELAY_MS = 1500;
 
 export default function Calculator() {
   const [unit, setUnit] = useState('imperial');
@@ -14,6 +18,21 @@ export default function Calculator() {
 
   const isImperial = unit === 'imperial';
   const wpk = useMemo(() => calculateWPKG(power, weight, unit), [power, weight, unit]);
+  const lastTrackedBand = useRef(null);
+
+  // The result updates on every keystroke, so only report it once the rider stops typing,
+  // and only when it lands in a different band than last time.
+  useEffect(() => {
+    if (wpk === null) return;
+    const timer = setTimeout(() => {
+      const band = getWPKBand(wpk);
+      if (band !== lastTrackedBand.current) {
+        lastTrackedBand.current = band;
+        trackCalculation(wpk, unit);
+      }
+    }, TRACK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [wpk, unit]);
 
   // Keep the number the rider typed meaningful when she flips units.
   function handleUnitChange(next) {
@@ -25,6 +44,7 @@ export default function Calculator() {
       setWeight(String(Number(converted.toFixed(1))));
     }
     setUnit(next);
+    trackUnitChange(next);
   }
 
   function reset() {
